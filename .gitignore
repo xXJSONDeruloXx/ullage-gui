@@ -1,0 +1,9 @@
+.build/
+.DS_Store
+
+# Local Xcode state when the package is opened in Xcode.
+xcuserdata/
+*.xcuserstate
+
+# Locally packaged app bundles.
+dist/
