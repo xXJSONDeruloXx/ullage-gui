@@ -1,45 +1,113 @@
 import SwiftUI
+import UllageCore
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Form {
-            Section("Steam") {
-                LabeledContent("Steam root") {
-                    Text(model.steamRoot.path)
-                        .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Ullage details", systemImage: "gearshape")
+                .font(.headline)
+
+            if let status = model.systemStatus {
+                HStack {
+                    Text("Core")
                         .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(status.status.replacingOccurrences(of: "_", with: " ").capitalized)
+                        .foregroundStyle(status.status == "ready" ? .green : .orange)
                 }
-                LabeledContent("Depot mode") {
-                    Text(model.steamStatus.windowsDepotConfigured ? "Windows configured" : "Not configured")
-                        .foregroundStyle(model.steamStatus.windowsDepotConfigured ? .green : .orange)
+                .font(.caption)
+                HStack {
+                    Text("Mutations")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(status.canMutate ? "Safe while Steam is stopped" : "Blocked until prerequisites are ready")
+                        .foregroundStyle(status.canMutate ? .green : .orange)
+                        .multilineTextAlignment(.trailing)
                 }
-                Text("Windows depot selection is global to the Steam session. Ullage does not offer a per-game depot switch.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .font(.caption)
             }
 
-            Section("Ullage") {
-                LabeledContent("State root") {
-                    Text(model.stateRoot.path)
-                        .textSelection(.enabled)
-                        .foregroundStyle(.secondary)
+            Divider()
+
+            Text("Runner profiles")
+                .font(.subheadline.bold())
+            if model.runtimes.isEmpty {
+                Text("No GameHub Wine/GPTK profiles were discovered.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else {
+                ForEach(model.runtimes) { runtime in
+                    RuntimeRow(runtime: runtime)
                 }
-                LabeledContent("Runner profile", value: "Ullage Default")
-                LabeledContent("Steam transport", value: "Preserved by default")
-                LabeledContent("Cloud", value: "Native Steam Cloud mapping")
             }
 
-            Section {
-                Text("Runner profiles and raw launch overrides belong here as advanced configuration. Ordinary users should only need to prepare a game and press Play in Steam.")
-                    .font(.caption)
+            Divider()
+
+            PathValueRow(label: "CLI", value: model.cliExecutable.path)
+            PathValueRow(label: "State", value: model.systemStatus?.stateRoot ?? model.stateRoot.path)
+            PathValueRow(label: "Steam", value: model.systemStatus?.steamRoot ?? model.steamRoot.path)
+            HStack {
+                Text("CLI")
                     .foregroundStyle(.secondary)
+                Spacer()
+                Text(model.isCLIAvailable ? "Available" : "Not found")
+                    .foregroundStyle(model.isCLIAvailable ? .green : .orange)
             }
+            .font(.caption)
         }
-        .formStyle(.grouped)
-        .padding()
-        .frame(width: 540, height: 360)
-        .navigationTitle("Settings")
+        .padding(16)
+        .frame(width: 370)
+    }
+}
+
+private struct RuntimeRow: View {
+    let runtime: UllageRuntimeProfile
+
+    private var missingCheck: UllageCheck? {
+        runtime.checks.first { $0.required && $0.status != "ready" }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: runtime.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(runtime.isReady ? .green : .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(runtime.name)
+                    .lineLimit(1)
+                Text(runtime.id)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                if let missingCheck {
+                    Text(missingCheck.remediation.isEmpty ? missingCheck.label : missingCheck.remediation)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                }
+            }
+            Spacer()
+            Text(runtime.status.capitalized)
+                .font(.caption)
+                .foregroundStyle(runtime.isReady ? .green : .orange)
+        }
+    }
+}
+
+private struct PathValueRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .textSelection(.enabled)
+                .lineLimit(2)
+                .multilineTextAlignment(.trailing)
+        }
+        .font(.caption2)
     }
 }

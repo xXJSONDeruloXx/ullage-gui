@@ -8,8 +8,10 @@ struct UllageGUIApp: App {
         WindowGroup("Ullage") {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 900, minHeight: 580)
+                .frame(minWidth: 560, idealWidth: 600, maxWidth: 700, minHeight: 400, idealHeight: 460, maxHeight: 600)
         }
+        .defaultSize(width: 600, height: 460)
+        .windowResizability(.contentSize)
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Refresh Steam Library") { model.refresh() }

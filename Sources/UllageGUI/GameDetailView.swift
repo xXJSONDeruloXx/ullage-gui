@@ -3,167 +3,284 @@ import UllageCore
 
 struct GameDetailView: View {
     @EnvironmentObject private var model: AppModel
-    let game: InstalledGame
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedRuntimeID = ""
+    @State private var showingRemoveConfirmation = false
+
+    let game: UllageGame
+
+    private var detailGame: UllageGame {
+        guard let inspected = model.inspectedGame, inspected.appID == game.appID else {
+            return game
+        }
+        return inspected
+    }
+
+    private var selectedRuntime: UllageRuntimeProfile? {
+        model.runtimes.first { $0.id == selectedRuntimeID }
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                statusSection
-                runtimeSection
-                launchSection
-                advancedSection
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            Divider()
+
+            if detailGame.installed {
+                statusRow
+                runnerRow
+                actionRow
+                details
+            } else {
+                notInstalledView
             }
-            .padding(32)
-            .frame(maxWidth: 760, alignment: .leading)
+
+            if let error = model.lastError {
+                Label(error.localizedDescription, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .navigationTitle(game.name)
+        .padding(18)
+        .frame(width: 520, height: 410, alignment: .topLeading)
+        .task(id: game.appID) {
+            selectedRuntimeID = game.runtime?.runtimeID ?? model.runtimes.first?.id ?? ""
+            if game.installed {
+                model.inspect(game.appID)
+            }
+        }
+        .confirmationDialog(
+            "Remove Ullage mapping?",
+            isPresented: $showingRemoveConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Remove mapping", role: .destructive) {
+                model.remove(appID: detailGame.appID)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Steam must be fully stopped. The installed game files will be left alone.")
+        }
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(game.name)
-                    .font(.largeTitle.bold())
-                Text("Steam AppID \(game.appID)")
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(detailGame.name)
+                    .font(.title3.bold())
+                    .lineLimit(1)
+                Text("Steam AppID \(detailGame.appID)")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Button("Close") { dismiss() }
+                .buttonStyle(.borderless)
+        }
+    }
+
+    private var statusRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: statusIcon)
+                .foregroundStyle(statusColor)
+            Text(detailGame.mappingLabel)
+                .font(.headline)
+            Spacer()
+            if model.isLoadingPlan {
+                ProgressView()
+                    .controlSize(.small)
+            } else if let plan = model.activePlan {
+                Text(plan.ready ? "Plan ready" : "Plan needs attention")
+                    .font(.caption)
+                    .foregroundStyle(plan.ready ? .green : .orange)
+            } else {
+                Text(detailGame.hasUsableLaunch ? "Windows launch found" : "No usable launch")
+                    .font(.caption)
+                    .foregroundStyle(detailGame.hasUsableLaunch ? Color.secondary : Color.orange)
+            }
+        }
+    }
+
+    private var runnerRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Label("Runner", systemImage: "shippingbox")
+                    .foregroundStyle(.secondary)
+                if model.runtimes.isEmpty {
+                    Text("No runtime discovered")
+                        .foregroundStyle(.orange)
+                } else {
+                    Picker("Runner", selection: $selectedRuntimeID) {
+                        Text("Auto select")
+                            .tag("")
+                        ForEach(model.runtimes) { runtime in
+                            Text(runtime.name)
+                                .tag(runtime.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+
+            if let selectedRuntime, !selectedRuntime.isReady {
+                Label("Selected runner is incomplete; open runtime details for the missing prerequisite.", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if let runtimeID = detailGame.runtime?.runtimeID, selectedRuntimeID == runtimeID {
+                Text("Current runner for this mapping")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Choose a runner for this game, then apply it below.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 8) {
+            if detailGame.state == .stale || detailGame.state == .broken {
+                Button {
+                    model.repair(appID: detailGame.appID)
+                } label: {
+                    Label("Repair", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.isPerformingAction)
+            } else if detailGame.hasUsableLaunch {
+                Button {
+                    model.install(
+                        appID: detailGame.appID,
+                        runtimeID: selectedRuntimeID.isEmpty ? nil : selectedRuntimeID
+                    )
+                } label: {
+                    if model.isPerformingAction {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Label(
+                            detailGame.state == .ready ? "Apply runner" : "Prepare",
+                            systemImage: detailGame.state == .ready ? "checkmark.circle" : "wrench.and.screwdriver"
+                        )
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.isPerformingAction || selectedRuntimeID.isEmpty && model.runtimes.isEmpty)
+            }
+
             Button {
                 model.openSteam()
             } label: {
                 Label("Open in Steam", systemImage: "arrow.up.right.square")
             }
-            .buttonStyle(.borderedProminent)
-        }
-    }
+            .buttonStyle(.bordered)
 
-    private var statusSection: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    StatusBadge(title: mappingTitle, color: mappingColor, icon: mappingIcon)
-                    Spacer()
-                    Text(compatibilityTitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            Spacer()
+
+            if detailGame.state == .ready {
+                Button("Remove", role: .destructive) {
+                    showingRemoveConfirmation = true
                 }
-
-                Text(statusExplanation)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .buttonStyle(.borderless)
+                .disabled(model.isPerformingAction)
             }
-        } label: {
-            Label("Setup status", systemImage: "checkmark.shield")
         }
     }
 
-    private var runtimeSection: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                KeyValueRow(key: "Runner profile", value: game.runnerProfile)
-                KeyValueRow(key: "Prefix", value: game.prefix?.path ?? "Default per-AppID prefix")
-                KeyValueRow(key: "Steam transport", value: "Preserved")
-                KeyValueRow(key: "Cloud", value: "Steam native Cloud mapping")
-            }
-        } label: {
-            Label("Runtime", systemImage: "shippingbox")
-        }
-    }
-
-    private var launchSection: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                KeyValueRow(key: "Steam launch chooser", value: "Preserved")
-                KeyValueRow(key: "Default executable", value: "Detected from installed Windows depot")
-                Text("Steam remains the place to choose launch options and edit ordinary game arguments. Ullage only supplies the external launch boundary.")
+    private var notInstalledView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Not installed", systemImage: "arrow.down.circle")
+                .font(.headline)
+                .foregroundStyle(.orange)
+            Text("This cached Steam game is not installed. Download it in Steam first; Ullage can prepare the Windows launch afterward.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !detailGame.launchOptions.isEmpty {
+                Text("Windows launch: \(detailGame.launchOptions.map(\.executable).joined(separator: ", "))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-        } label: {
-            Label("Launch options", systemImage: "play.rectangle")
+            Button("Open Steam") { model.openSteam() }
+                .buttonStyle(.borderedProminent)
         }
     }
 
-    private var advancedSection: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: 10) {
-                KeyValueRow(key: "WINEDLLOVERRIDES", value: "lsteamclient=b")
-                KeyValueRow(key: "Architecture", value: "Detected from PE executable")
-                KeyValueRow(key: "Mapping state", value: mappingRawValue)
-                Text("Advanced values are diagnostic and should not be needed for ordinary game setup.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private var details: some View {
+        DisclosureGroup("Details") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    KeyValueRow(key: "Mapping", value: detailGame.mappingStatus)
+                    KeyValueRow(key: "Prefix", value: detailGame.runtime?.prefix ?? "Resolved by Ullage")
+                    KeyValueRow(key: "Transport", value: detailGame.runtime?.transport ?? "Default")
+                    if let installDirectory = detailGame.installDirectory {
+                        KeyValueRow(key: "Install", value: installDirectory)
+                    }
+                    ForEach(detailGame.launchOptions) { option in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.title)
+                                .font(.caption.bold())
+                            Text(option.executable)
+                                .font(.caption.monospaced())
+                            if !option.available && !option.reason.isEmpty {
+                                Text(option.reason)
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                    if let diagnostics = detailGame.diagnostics {
+                        Divider()
+                        KeyValueRow(key: "Bridge", value: diagnostics.steamworksBridge ?? "Unknown")
+                        KeyValueRow(key: "Last stop", value: stopSummary(diagnostics.lastStop))
+                        if !diagnostics.residualProcesses.isEmpty {
+                            Text("Residual processes: \(diagnostics.residualProcesses.count)")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.top, 8)
-        } label: {
-            Label("Advanced details", systemImage: "wrench.and.screwdriver")
+            .frame(maxHeight: 150)
         }
+        .font(.subheadline)
     }
 
-    private var mappingTitle: String {
-        switch game.mapping {
-        case .ready: return "Ready in Steam"
-        case .needsSetup: return "Needs setup"
-        case .stale: return "Needs repair"
-        case .foreign: return "Changed outside Ullage"
-        case .broken: return "Mapping incomplete"
-        case .unavailable: return "Status unavailable"
-        case .native: return "Native Mac entry"
-        }
-    }
-
-    private var mappingColor: Color {
-        switch game.mapping {
-        case .ready: return .green
-        case .needsSetup: return .orange
-        case .native: return .secondary
-        default: return .red
-        }
-    }
-
-    private var mappingIcon: String {
-        switch game.mapping {
+    private var statusIcon: String {
+        switch detailGame.state {
         case .ready: return "checkmark.circle.fill"
-        case .needsSetup: return "circle.dashed"
+        case .available: return "circle.dashed"
+        case .stale, .broken: return "exclamationmark.triangle.fill"
+        case .unsupported: return "questionmark.circle"
         case .native: return "macwindow"
-        default: return "exclamationmark.triangle.fill"
+        case .notInstalled: return "arrow.down.circle"
         }
     }
 
-    private var compatibilityTitle: String {
-        switch game.compatibility {
-        case .untested: return "Compatibility untested"
-        case .configured: return "Runtime configured"
-        case .knownIssue: return "Known compatibility issue"
-        case .works: return "Previously launched"
+    private var statusColor: Color {
+        switch detailGame.state {
+        case .ready: return .green
+        case .available: return .orange
+        case .stale, .broken: return .red
+        case .unsupported, .native, .notInstalled: return .secondary
         }
     }
 
-    private var statusExplanation: String {
-        switch game.mapping {
-        case .ready: return "The Ullage mapping and generated launcher agree. This does not guarantee that the game renderer is compatible."
-        case .needsSetup: return "Prepare this installed Windows game once. Ullage will preserve Steam's normal Play button and launch-option chooser."
-        case .stale: return "Steam rewrote the local launch metadata. Repair requires Steam to be fully stopped."
-        case .foreign: return "Another local change owns this launch entry. Review it before forcing a repair."
-        case .broken: return "Generated runtime state is incomplete. Reinstall or restore the runtime configuration before playing."
-        case .unavailable: return "The local Steam metadata or Ullage state could not be inspected."
-        case .native: return "This native Mac entry is left untouched by Ullage."
+    private func stopSummary(_ stop: UllageStopSummary?) -> String {
+        guard let stop else { return "No session receipt" }
+        var values: [String] = []
+        if let exit = stop.wineExit { values.append("exit \(exit)") }
+        if let games = stop.reapedGameProcesses {
+            values.append("reaped \(games) game process\(games == 1 ? "" : "es")")
         }
-    }
-
-    private var mappingRawValue: String { game.mapping.rawValue }
-}
-
-private struct StatusBadge: View {
-    let title: String
-    let color: Color
-    let icon: String
-
-    var body: some View {
-        Label(title, systemImage: icon)
-            .foregroundStyle(color)
-            .font(.headline)
+        if let helpers = stop.reapedHelpers {
+            values.append("\(helpers) helper\(helpers == 1 ? "" : "s")")
+        }
+        if stop.prefixClean == true { values.append("prefix clean") }
+        return values.isEmpty ? "Recorded" : values.joined(separator: ", ")
     }
 }
 
@@ -172,13 +289,14 @@ private struct KeyValueRow: View {
     let value: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(key)
                 .foregroundStyle(.secondary)
-                .frame(width: 155, alignment: .leading)
             Text(value)
                 .textSelection(.enabled)
+                .lineLimit(2)
             Spacer()
         }
+        .font(.caption)
     }
 }

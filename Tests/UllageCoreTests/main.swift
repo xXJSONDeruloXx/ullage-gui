@@ -5,13 +5,12 @@ import UllageCore
 struct UllageCoreTests {
     static func main() async {
         do {
-            try testWindowsDirectiveParsing()
-            try testDetectorSeparatesConfiguredFromActiveSession()
-            try testProcessFlagVerifiesWindowsMode()
-            try testLibraryScanner()
-            try testAdditionalLibraryScanner()
-            try testUllageStateReader()
-            try await testSetupCoordinator()
+            try testCLIModelDecoding()
+            try await testCommandClient()
+            try await testCommandTimeout()
+            if let liveCLI = ProcessInfo.processInfo.environment["ULLAGE_LIVE_CLI"] {
+                try await testLiveCommandClient(cli: URL(fileURLWithPath: liveCLI))
+            }
             print("UllageCoreTests: all tests passed")
         } catch {
             fputs("UllageCoreTests: FAILED: \(error)\n", stderr)
@@ -19,152 +18,175 @@ struct UllageCoreTests {
         }
     }
 
-    private static func testWindowsDirectiveParsing() throws {
-        try expect(
-            SteamConfigurationReader.windowsDepotConfigured(in: "# local\n@sSteamCmdForcePlatformType windows\n"),
-            "exact Windows depot directive should be recognized"
-        )
-        try expect(
-            !SteamConfigurationReader.windowsDepotConfigured(in: "@sSteamCmdForcePlatformType linux\n@sSteamCmdForcePlatformType windows-extra\n"),
-            "similar directives should not be recognized"
-        )
-    }
-
-    private static func testDetectorSeparatesConfiguredFromActiveSession() throws {
-        let root = try FixtureDirectory()
-        defer { root.cleanup() }
-        try "@sSteamCmdForcePlatformType windows\n".write(
-            to: root.url.appendingPathComponent("steam_dev.cfg"),
-            atomically: true,
-            encoding: .utf8
-        )
-        let provider = FixtureProcessProvider(processes: [SteamProcess(executable: "steam_osx")])
-        let status = SteamStatusDetector(steamRoot: root.url, processProvider: provider).status()
-        try expect(status.process == .running, "Steam process should be detected")
-        try expect(status.windowsDepotConfigured, "config should be reported separately")
-        try expect(status.activeDepotMode == .unknown, "config alone must not claim active Windows mode")
-        try expect(!status.isReadyForWindowsGames, "unverified active mode must not be ready")
-    }
-
-    private static func testProcessFlagVerifiesWindowsMode() throws {
-        let provider = FixtureProcessProvider(processes: [
-            SteamProcess(executable: "steam_osx", commandLine: "steam_osx @sSteamCmdForcePlatformType windows")
-        ])
-        let status = SteamStatusDetector(
-            steamRoot: URL(fileURLWithPath: "/does-not-exist"),
-            processProvider: provider
-        ).status()
-        try expect(status.activeDepotMode == .windows, "Windows launch flag should verify active mode")
-        try expect(status.isReadyForWindowsGames, "verified Windows mode should be ready")
-    }
-
-    private static func testLibraryScanner() throws {
-        let root = try FixtureDirectory()
-        defer { root.cleanup() }
-        let steamApps = root.url.appendingPathComponent("steamapps", isDirectory: true)
-        try FileManager.default.createDirectory(at: steamApps, withIntermediateDirectories: true)
-        try manifest(appID: 12345, name: "Example Windows Game", installDir: "Example Game", stateFlags: 4)
-            .write(to: steamApps.appendingPathComponent("appmanifest_12345.acf"), atomically: true, encoding: .utf8)
-        try manifest(appID: 54321, name: "Not Installed", installDir: "Not Installed", stateFlags: 0)
-            .write(to: steamApps.appendingPathComponent("appmanifest_54321.acf"), atomically: true, encoding: .utf8)
-
-        let games = SteamLibraryScanner().scan(steamRoot: root.url)
-        try expect(games.count == 1, "only fully installed manifests should be returned")
-        try expect(games.first?.appID == 12345, "installed AppID should be parsed")
-        try expect(games.first?.installDirectory?.lastPathComponent == "Example Game", "install directory should be derived")
-    }
-
-    private static func testAdditionalLibraryScanner() throws {
-        let root = try FixtureDirectory()
-        let second = try FixtureDirectory()
-        defer {
-            root.cleanup()
-            second.cleanup()
-        }
-        let steamApps = root.url.appendingPathComponent("steamapps", isDirectory: true)
-        let secondSteamApps = second.url.appendingPathComponent("steamapps", isDirectory: true)
-        try FileManager.default.createDirectory(at: steamApps, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: secondSteamApps, withIntermediateDirectories: true)
-        try """
-        \"libraryfolders\"
+    private static func testCLIModelDecoding() throws {
+        let data = Data(#"""
         {
-            \"1\"
-            {
-                \"path\" \"\(second.url.path)\"
+          "api_version": 1,
+          "appid": 3480,
+          "command": "inspect",
+          "ok": true,
+          "game": {
+            "appid": 3480,
+            "name": "Peggle Deluxe",
+            "install_dir": "/steam/steamapps/common/Peggle Deluxe",
+            "state": "ready",
+            "mapping": { "status": "healthy", "reason": "appinfo and generated state agree" },
+            "mapping_status": "healthy",
+            "mapping_reason": "appinfo and generated state agree",
+            "windows_depot_present": true,
+            "windows_depot": true,
+            "launch_options": [{
+              "entry": "0",
+              "title": "Entry 0",
+              "executable": "peggle.exe",
+              "current_executable": "peggle.exe",
+              "arguments": "",
+              "working_directory": "",
+              "path": "/steam/peggle.exe",
+              "arch": "win32",
+              "architecture": "win32",
+              "available": true,
+              "usable": true,
+              "reason": ""
+            }],
+            "runtime": {
+              "name": "GameHub Wine",
+              "runtime_id": "gamehub-container-1",
+              "transport": "preserved"
+            },
+            "cloud": {
+              "mode": "native",
+              "status": "healthy",
+              "supported_roots": [],
+              "unsupported_roots": [],
+              "state_file": null
             }
+          }
         }
-        """.write(to: steamApps.appendingPathComponent("libraryfolders.vdf"), atomically: true, encoding: .utf8)
-        try manifest(appID: 222, name: "Second Library Game", installDir: "Second Game", stateFlags: 4)
-            .write(to: secondSteamApps.appendingPathComponent("appmanifest_222.acf"), atomically: true, encoding: .utf8)
+        """#.utf8)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let response = try decoder.decode(UllageInspectResponse.self, from: data)
+        try expect(response.appID == 3480, "CLI AppID should decode from appid")
+        try expect(response.game.state == .ready, "CLI game state should decode")
+        try expect(response.game.runtime?.runtimeID == "gamehub-container-1", "runtime ID should decode from runtime_id")
+        try expect(response.game.launchOptions.first?.displayArchitecture == "win32", "launch architecture should decode")
 
-        try expect(SteamLibraryScanner().scan(steamRoot: root.url).map(\.appID) == [222], "additional library path should be scanned")
+        let libraryData = Data(#"""
+        {
+          "api_version": 1,
+          "command": "library",
+          "ok": true,
+          "games": [],
+          "count": 0,
+          "not_installed": [{
+            "appid": 77,
+            "name": "Example Game",
+            "installed": false,
+            "install_dir": null,
+            "state": "not_installed"
+          }]
+        }
+        """#.utf8)
+        let library = try decoder.decode(UllageLibraryResponse.self, from: libraryData)
+        try expect(library.notInstalled.first?.state == .notInstalled, "not-installed catalog entries should decode")
     }
 
-    private static func testUllageStateReader() throws {
+    private static func testCommandClient() async throws {
         let root = try FixtureDirectory()
         defer { root.cleanup() }
-        let configDirectory = root.url.appendingPathComponent("config/games", isDirectory: true)
-        let launcherDirectory = root.url.appendingPathComponent("launchers", isDirectory: true)
-        try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: launcherDirectory, withIntermediateDirectories: true)
-        try "appid=1\n".write(to: configDirectory.appendingPathComponent("1.conf"), atomically: true, encoding: .utf8)
-        let launcher = launcherDirectory.appendingPathComponent("1.sh")
-        try "#!/bin/sh\n".write(to: launcher, atomically: true, encoding: .utf8)
-        try "{\"appid\": 1, \"entry\": \"0\"}".write(
-            to: configDirectory.appendingPathComponent("1.launch.json"),
-            atomically: true,
-            encoding: .utf8
+        let executable = root.url.appendingPathComponent("ullagectl")
+        try """
+        #!/bin/sh
+        case "$1" in
+          library)
+            printf '%s\\n' '{"api_version":1,"command":"library","ok":true,"steam_root":"/steam","state_root":"/state","games":[],"count":0,"runtimes":[],"selected_runtime":null}'
+            ;;
+          runtime)
+            printf '%s\\n' '{"api_version":1,"command":"runtime list","ok":true,"runtimes":[],"count":0}'
+            ;;
+          install)
+            printf '%s\\n' '{"api_version":1,"command":"install","ok":true,"appid":42,"message":"mapping installed"}'
+            ;;
+          steam)
+            printf '%s\\n' '{"api_version":1,"command":"steam set-depot-mode","ok":true,"mode":"windows","steam":{"process":"stopped","pids":[],"windows_depot_configured":true,"active_depot_mode":"unknown","detail":"configured"}}'
+            ;;
+          inspect)
+            printf '%s\\n' '{"api_version":1,"command":"inspect","ok":false,"appid":42,"error":{"code":"steam_running","message":"Steam is running","recoverable":true}}'
+            exit 1
+            ;;
+          *)
+            printf '%s\\n' '{"api_version":1,"command":"unknown","ok":false,"error":{"code":"invalid_command","message":"unexpected test command","recoverable":false}}'
+            exit 1
+            ;;
+        esac
+        """.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: 0o755)],
+            ofItemAtPath: executable.path
         )
 
-        try expect(UllageStateReader().mappingStatus(appID: 1, stateRoot: root.url) == .ready, "complete generated state should be ready")
-        try FileManager.default.removeItem(at: launcher)
-        try expect(UllageStateReader().mappingStatus(appID: 1, stateRoot: root.url) == .broken, "missing launcher should be broken")
-    }
-
-    private static func testSetupCoordinator() async throws {
-        let recorder = Recorder()
-        let coordinator = SetupCoordinator(
-            ullage: RecordingUllageClient(recorder: recorder),
-            steam: RecordingSteamController(recorder: recorder)
-        )
-        try await coordinator.apply(
-            plan: SetupPlan(games: [InstalledGame(appID: 1, name: "One"), InstalledGame(appID: 2, name: "Two")]),
-            configurations: [:],
+        let client = ProcessUllageCommandClient(
+            cliExecutable: executable,
             steamRoot: URL(fileURLWithPath: "/steam"),
             stateRoot: URL(fileURLWithPath: "/state")
         )
-        let finalStep = await coordinator.step
-        try expect(finalStep == .complete, "coordinator should complete")
-        try expect(recorder.events == ["quit", "wait", "prepare:1", "prepare:2", "launch"], "games should be applied in one stop/apply/launch sequence")
+        let library = try await client.library()
+        try expect(library.count == 0, "command client should decode a library response")
+        let runtimes = try await client.runtimeList()
+        try expect(runtimes.count == 0, "command client should decode a runtime response")
+        let mutation = try await client.install(UllageInstallRequest(appID: 42, runtimeID: "runtime-1"))
+        try expect(mutation.appID == 42, "command client should decode a mutation response")
+        let depot = try await client.setSteamDepotMode(.windows)
+        try expect(depot.steam?.windowsDepotConfigured == true, "command client should decode depot mode response")
 
-        let blockedRecorder = Recorder()
-        let blocked = SetupCoordinator(
-            ullage: RecordingUllageClient(recorder: blockedRecorder),
-            steam: RecordingSteamController(recorder: blockedRecorder, stops: false)
-        )
         do {
-            try await blocked.apply(
-                plan: SetupPlan(games: [InstalledGame(appID: 3, name: "Three")]),
-                configurations: [:],
-                steamRoot: URL(fileURLWithPath: "/steam"),
-                stateRoot: URL(fileURLWithPath: "/state")
-            )
-            throw TestFailure(message: "a running Steam session should block apply")
-        } catch SetupError.steamStillRunning {
-            try expect(blockedRecorder.events == ["quit", "wait"], "blocked setup must not apply mappings")
+            _ = try await client.inspect(appID: 42)
+            throw TestFailure(message: "structured CLI failure should throw")
+        } catch let error as UllageCommandError {
+            try expect(error.code == "steam_running", "structured CLI error code should be preserved")
+            try expect(error.isRecoverable, "structured CLI recoverability should be preserved")
         }
     }
 
-    private static func manifest(appID: Int, name: String, installDir: String, stateFlags: Int) -> String {
-        """
-        \"AppState\"
-        {
-            \"appid\" \"\(appID)\"
-            \"name\" \"\(name)\"
-            \"StateFlags\" \"\(stateFlags)\"
-            \"installdir\" \"\(installDir)\"
+    private static func testLiveCommandClient(cli: URL) async throws {
+        let client = ProcessUllageCommandClient(cliExecutable: cli)
+        async let statusTask = client.doctor()
+        async let libraryTask = client.library()
+        let (status, library) = try await (statusTask, libraryTask)
+        try expect(status.runtime.ready, "live CLI runtime should decode as ready")
+        try expect(library.count == library.games.count, "live CLI library count should match games")
+
+        if let rawAppID = ProcessInfo.processInfo.environment["ULLAGE_LIVE_APPID"],
+           let appID = Int(rawAppID) {
+            let plan = try await client.plan(appID: appID, runtimeID: nil, cloudNative: true)
+            try expect(plan.plan.appID == appID, "live CLI plan AppID should round-trip")
         }
-        """
+        print("UllageCoreTests: live ullagectl contract passed (\(library.count) games)")
+    }
+
+    private static func testCommandTimeout() async throws {
+        let root = try FixtureDirectory()
+        defer { root.cleanup() }
+        let executable = root.url.appendingPathComponent("ullagectl")
+        try "#!/bin/sh\nexec sleep 5\n".write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: 0o755)],
+            ofItemAtPath: executable.path
+        )
+
+        let client = ProcessUllageCommandClient(
+            cliExecutable: executable,
+            commandTimeout: 0.1
+        )
+        do {
+            _ = try await client.library()
+            throw TestFailure(message: "a hung CLI should time out")
+        } catch let error as UllageCommandError {
+            try expect(error.code == "cli_failed", "CLI timeout should use the process error code")
+            try expect(error.isRecoverable, "CLI timeout should be recoverable")
+            try expect(error.localizedDescription.contains("timed out"), "CLI timeout should explain the cause")
+        }
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
@@ -175,56 +197,6 @@ struct UllageCoreTests {
 private struct TestFailure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
-}
-
-private struct FixtureProcessProvider: SteamProcessSnapshotProviding {
-    let processes: [SteamProcess]
-    func snapshot() -> [SteamProcess] { processes }
-}
-
-private final class Recorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String] = []
-
-    var events: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return values
-    }
-
-    func append(_ value: String) {
-        lock.lock()
-        values.append(value)
-        lock.unlock()
-    }
-}
-
-private struct RecordingUllageClient: UllageClient {
-    let recorder: Recorder
-
-    func status(appID: Int, steamRoot: URL, stateRoot: URL) async throws -> MappingStatus { .needsSetup }
-    func prepare(game: InstalledGame, configuration: GameConfiguration, steamRoot: URL, stateRoot: URL) async throws {
-        recorder.append("prepare:\(game.appID)")
-    }
-    func repair(appID: Int, steamRoot: URL, stateRoot: URL) async throws {}
-    func remove(appID: Int, steamRoot: URL, stateRoot: URL) async throws {}
-}
-
-private struct RecordingSteamController: SteamLifecycleControlling {
-    let recorder: Recorder
-    let stops: Bool
-
-    init(recorder: Recorder, stops: Bool = true) {
-        self.recorder = recorder
-        self.stops = stops
-    }
-
-    func requestQuit() async throws { recorder.append("quit") }
-    func waitUntilStopped(timeout: Duration) async -> Bool {
-        recorder.append("wait")
-        return stops
-    }
-    func launchWindowsMode() async throws { recorder.append("launch") }
 }
 
 private struct FixtureDirectory {

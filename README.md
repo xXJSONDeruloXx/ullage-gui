@@ -10,13 +10,13 @@ The app is intentionally a companion, not a replacement Steam client:
   Steamworks, overlay, and Cloud.
 * Ullage remains responsible for the launch mapping, Wine/GPTK boundary,
   prefix-scoped cleanup, and mapping repair.
-* This app observes Steam, scans installed games, shows setup plans, and
-  coordinates an explicit graceful restart when a stopped-Steam transaction is
-  required.
+* This app requests Steam state, installed games, setup plans, and diagnostics
+  from the core command interface.
 
-The current app is a usable UI shell with a testable state model. The adapter
-boundary is ready to connect to the command-line tools in the sibling
-`ullage` checkout without making the UI edit `appinfo.vdf` directly.
+The app uses the versioned `ullagectl --json` interface in the sibling
+`ullage` checkout. It does not scan Steam manifests, edit `appinfo.vdf`, or
+invoke Ullage's implementation scripts itself. The command path can be
+overridden with `ULLAGE_CLI` when launching the app.
 
 ## Run
 
@@ -25,24 +25,29 @@ make check
 swift run UllageGUI
 ```
 
-The default screen uses a small in-memory sample library so the UI can be
-reviewed before a host runtime has been configured. The Settings screen shows
-the intended Steam and Ullage paths.
+The default screen is a compact launcher-style list of installed and cached
+not-installed Windows-capable games. Select a game to choose its runner and
+prepare or repair its mapping. The Steam status pill exposes the global
+Windows-depot toggle; the gear popover shows runtime checks and resolved paths.
+If the CLI is not found or a prerequisite is incomplete, the UI shows the
+structured error instead of presenting a false ready state.
 
 ## Design boundary
 
 ```text
 Ullage GUI
-  Steam observer + library scanner + setup queue + restart coordinator
+  SwiftUI views + async command client + setup actions
                          |
                          v
-              versioned Ullage command adapter
+              ullagectl --json (api_version: 1)
                          |
                          v
 Ullage core
-  appinfo mapping + launchers + runtime/prefix state + repair/remove
+  Steam discovery + appinfo mapping + launchers
+  Wine/GPTK/runtime state + repair/remove + diagnostics
 ```
 
-The GUI must never treat the presence of `steam_dev.cfg` as proof that the
-currently running Steam session is using Windows depots. It displays
-configuration and active-session verification separately.
+The GUI displays Steam's configured depot mode separately from the active
+session verification returned by the core. Mutating actions, including the
+depot toggle, remain guarded by the core and surface stable error codes such as
+`steam_running`, `runtime_incomplete`, and `no_usable_launch`.
