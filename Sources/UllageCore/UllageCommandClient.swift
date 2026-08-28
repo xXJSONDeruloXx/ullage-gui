@@ -13,6 +13,8 @@ public struct UllageInstallRequest: Sendable {
     public let bridgeRoot: String?
     public let cloudNative: Bool
     public let preserveSteamTransport: Bool
+    public let launchParameters: UllageLaunchParameters
+    public let restartSteam: Bool
 
     public init(
         appID: Int,
@@ -24,7 +26,9 @@ public struct UllageInstallRequest: Sendable {
         gptkRoot: String? = nil,
         bridgeRoot: String? = nil,
         cloudNative: Bool = true,
-        preserveSteamTransport: Bool = true
+        preserveSteamTransport: Bool = true,
+        launchParameters: UllageLaunchParameters = .defaults,
+        restartSteam: Bool = true
     ) {
         self.appID = appID
         self.runtimeID = runtimeID
@@ -36,6 +40,8 @@ public struct UllageInstallRequest: Sendable {
         self.bridgeRoot = bridgeRoot
         self.cloudNative = cloudNative
         self.preserveSteamTransport = preserveSteamTransport
+        self.launchParameters = launchParameters
+        self.restartSteam = restartSteam
     }
 }
 
@@ -90,7 +96,7 @@ public protocol UllageCommanding: Sendable {
     func inspect(appID: Int) async throws -> UllageInspectResponse
     func plan(appID: Int, runtimeID: String?, cloudNative: Bool) async throws -> UllagePlanResponse
     func install(_ request: UllageInstallRequest) async throws -> UllageMutationResponse
-    func repair(appID: Int) async throws -> UllageMutationResponse
+    func repair(appID: Int, restartSteam: Bool) async throws -> UllageMutationResponse
     func remove(appID: Int) async throws -> UllageMutationResponse
     func setSteamDepotMode(_ mode: SteamDepotMode) async throws -> UllageMutationResponse
 }
@@ -173,7 +179,7 @@ public struct ProcessUllageCommandClient: UllageCommanding {
     }
 
     public func inspect(appID: Int) async throws -> UllageInspectResponse {
-        try await decode(
+        return try await decode(
             UllageInspectResponse.self,
             arguments: ["inspect", String(appID)] + contextArguments()
         )
@@ -195,15 +201,40 @@ public struct ProcessUllageCommandClient: UllageCommanding {
         append("--wine-root", value: request.wineRoot, to: &arguments)
         append("--gptk-root", value: request.gptkRoot, to: &arguments)
         append("--bridge-root", value: request.bridgeRoot, to: &arguments)
-        if request.cloudNative { arguments.append("--cloud-native") }
-        arguments.append(request.preserveSteamTransport ? "--preserve-steam-transport" : "--clean-steam-transport")
+        append("--game-dir", value: request.launchParameters.gameDir, to: &arguments)
+        append("--launch-entry", value: request.launchParameters.launchEntry, to: &arguments)
+        append("--arch", value: request.launchParameters.arch, to: &arguments)
+        append("--wine-dllpath", value: request.launchParameters.wineDLLPath, to: &arguments)
+        append("--wine-dll-overrides", value: request.launchParameters.wineDLLOVerrides, to: &arguments)
+        append("--wine-prefix-base", value: request.launchParameters.winePrefixBase, to: &arguments)
+        append("--wine-arch", value: request.launchParameters.wineArch, to: &arguments)
+        append("--sandboxfs-manifest", value: request.launchParameters.sandboxfsManifest, to: &arguments)
+        append("--sandboxfs-lib", value: request.launchParameters.sandboxfsLib, to: &arguments)
+        append("--steamclient64-forwarder", value: request.launchParameters.steamclient64Forwarder, to: &arguments)
+        append("--steam-client-root", value: request.launchParameters.steamClientRoot, to: &arguments)
+        append("--log", value: request.launchParameters.log, to: &arguments)
+        append("--wine-debug", value: request.launchParameters.wineDebug, to: &arguments)
+        append("--winemsync", value: request.launchParameters.winemsync, to: &arguments)
+        append("--cloud-wine-user", value: request.launchParameters.cloudWineUser, to: &arguments)
+        append("--cloud-steam3-account-id", value: request.launchParameters.cloudSteam3AccountID, to: &arguments)
+        append("--cloud-native-platform", value: request.launchParameters.cloudNativePlatform, to: &arguments)
+        append("--cloud-native-base", value: request.launchParameters.cloudNativeBase, to: &arguments)
+        append("--cloud-native-addpath-root", value: request.launchParameters.cloudNativeAddpathRoot, to: &arguments)
+        append("--cloud-steam-account-name", value: request.launchParameters.cloudSteamAccountName, to: &arguments)
+        if request.cloudNative && request.launchParameters.cloudNative { arguments.append("--cloud-native") }
+        if request.launchParameters.legacySteam { arguments.append("--legacy-steam") }
+        let preserveTransport = request.preserveSteamTransport && request.launchParameters.preserveSteamTransport
+        arguments.append(preserveTransport ? "--preserve-steam-transport" : "--clean-steam-transport")
+        if request.restartSteam { arguments.append("--restart-steam") }
         return try await decode(UllageMutationResponse.self, arguments: arguments)
     }
 
-    public func repair(appID: Int) async throws -> UllageMutationResponse {
-        try await decode(
+    public func repair(appID: Int, restartSteam: Bool = true) async throws -> UllageMutationResponse {
+        var arguments = ["repair", String(appID)] + contextArguments()
+        if restartSteam { arguments.append("--restart-steam") }
+        return try await decode(
             UllageMutationResponse.self,
-            arguments: ["repair", String(appID)] + contextArguments()
+            arguments: arguments
         )
     }
 

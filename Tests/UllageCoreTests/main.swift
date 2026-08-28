@@ -54,6 +54,13 @@ struct UllageCoreTests {
               "runtime_id": "gamehub-container-1",
               "transport": "preserved"
             },
+            "launch_parameters": {
+              "wine_dll_overrides": "lsteamclient=b",
+              "wine_debug": "-all",
+              "winemsync": "1",
+              "preserve_steam_transport": true,
+              "cloud_native": true
+            },
             "cloud": {
               "mode": "native",
               "status": "healthy",
@@ -71,6 +78,7 @@ struct UllageCoreTests {
         try expect(response.game.state == .ready, "CLI game state should decode")
         try expect(response.game.runtime?.runtimeID == "gamehub-container-1", "runtime ID should decode from runtime_id")
         try expect(response.game.launchOptions.first?.displayArchitecture == "win32", "launch architecture should decode")
+        try expect(response.game.launchParameters.wineDLLOVerrides == "lsteamclient=b", "launch parameters should decode")
 
         let libraryData = Data(#"""
         {
@@ -106,7 +114,22 @@ struct UllageCoreTests {
             printf '%s\\n' '{"api_version":1,"command":"runtime list","ok":true,"runtimes":[],"count":0}'
             ;;
           install)
-            printf '%s\\n' '{"api_version":1,"command":"install","ok":true,"appid":42,"message":"mapping installed"}'
+            case " $* " in
+              *" --restart-steam "*) ;;
+              *) exit 2 ;;
+            esac
+            case " $* " in
+              *" --wine-dll-overrides lsteamclient=b "*) ;;
+              *) exit 2 ;;
+            esac
+            printf '%s\\n' '{"api_version":1,"command":"install","ok":true,"appid":42,"message":"mapping installed","changed":true,"restart_required":false,"steam_session":{"started":{"ready":true,"started":true,"appinfo_loaded":true,"steam_helper":true,"pids":[101]}}}'
+            ;;
+          repair)
+            case " $* " in
+              *" --restart-steam "*) ;;
+              *) exit 2 ;;
+            esac
+            printf '%s\\n' '{"api_version":1,"command":"repair","ok":true,"appid":42,"message":"mapping repaired","changed":true,"restart_required":false,"steam_session":{"started":{"ready":true,"started":true,"appinfo_loaded":true,"steam_helper":true,"pids":[101]}}}'
             ;;
           steam)
             printf '%s\\n' '{"api_version":1,"command":"steam set-depot-mode","ok":true,"mode":"windows","steam":{"process":"stopped","pids":[],"windows_depot_configured":true,"active_depot_mode":"unknown","detail":"configured"}}'
@@ -135,8 +158,19 @@ struct UllageCoreTests {
         try expect(library.count == 0, "command client should decode a library response")
         let runtimes = try await client.runtimeList()
         try expect(runtimes.count == 0, "command client should decode a runtime response")
-        let mutation = try await client.install(UllageInstallRequest(appID: 42, runtimeID: "runtime-1"))
+        let mutation = try await client.install(
+            UllageInstallRequest(
+                appID: 42,
+                runtimeID: "runtime-1",
+                launchParameters: UllageLaunchParameters(wineDLLOVerrides: "lsteamclient=b"),
+                restartSteam: true
+            )
+        )
         try expect(mutation.appID == 42, "command client should decode a mutation response")
+        try expect(mutation.restartRequired == false, "managed install should decode restart state")
+        try expect(mutation.steamSession?.isReady == true, "managed install should decode Steam readiness")
+        let repair = try await client.repair(appID: 42)
+        try expect(repair.steamSession?.isReady == true, "managed repair should request a Steam session")
         let depot = try await client.setSteamDepotMode(.windows)
         try expect(depot.steam?.windowsDepotConfigured == true, "command client should decode depot mode response")
 

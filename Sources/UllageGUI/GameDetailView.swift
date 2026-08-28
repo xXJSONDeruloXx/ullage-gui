@@ -6,6 +6,8 @@ struct GameDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedRuntimeID = ""
     @State private var showingRemoveConfirmation = false
+    @State private var showingLaunchParameters = false
+    @State private var launchParameters = UllageLaunchParameters.defaults
 
     let game: UllageGame
 
@@ -45,6 +47,7 @@ struct GameDetailView: View {
         .frame(width: 520, height: 410, alignment: .topLeading)
         .task(id: game.appID) {
             selectedRuntimeID = game.runtime?.runtimeID ?? model.runtimes.first?.id ?? ""
+            launchParameters = game.launchParameters
             if game.installed {
                 model.inspect(game.appID)
             }
@@ -60,6 +63,12 @@ struct GameDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Steam must be fully stopped. The installed game files will be left alone.")
+        }
+        .sheet(isPresented: $showingLaunchParameters) {
+            LaunchParametersView(
+                parameters: $launchParameters,
+                gameName: detailGame.name
+            )
         }
     }
 
@@ -145,7 +154,7 @@ struct GameDetailView: View {
                 Button {
                     model.repair(appID: detailGame.appID)
                 } label: {
-                    Label("Repair", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Repair and reconnect", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.isPerformingAction)
@@ -153,7 +162,8 @@ struct GameDetailView: View {
                 Button {
                     model.install(
                         appID: detailGame.appID,
-                        runtimeID: selectedRuntimeID.isEmpty ? nil : selectedRuntimeID
+                        runtimeID: selectedRuntimeID.isEmpty ? nil : selectedRuntimeID,
+                        launchParameters: launchParameters
                     )
                 } label: {
                     if model.isPerformingAction {
@@ -168,6 +178,16 @@ struct GameDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.isPerformingAction || selectedRuntimeID.isEmpty && model.runtimes.isEmpty)
+            }
+
+            if detailGame.hasUsableLaunch {
+                Button {
+                    showingLaunchParameters = true
+                } label: {
+                    Label("Launch options", systemImage: "slider.horizontal.3")
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.isPerformingAction)
             }
 
             Button {

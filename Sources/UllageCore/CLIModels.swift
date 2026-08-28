@@ -231,6 +231,131 @@ public struct UllageRuntimeSummary: Codable, Equatable, Sendable {
     }
 }
 
+public struct UllageLaunchParameters: Codable, Equatable, Sendable {
+    public var gameDir: String?
+    public var launchEntry: String?
+    public var arch: String?
+    public var wineDLLPath: String?
+    public var wineDLLOVerrides: String?
+    public var winePrefixBase: String?
+    public var wineArch: String?
+    public var sandboxfsManifest: String?
+    public var sandboxfsLib: String?
+    public var steamclient64Forwarder: String?
+    public var steamClientRoot: String?
+    public var log: String?
+    public var wineDebug: String?
+    public var winemsync: String?
+    public var cloudWineUser: String?
+    public var cloudSteam3AccountID: String?
+    public var cloudNativePlatform: String?
+    public var cloudNativeBase: String?
+    public var cloudNativeAddpathRoot: String?
+    public var cloudSteamAccountName: String?
+    public var legacySteam: Bool
+    public var preserveSteamTransport: Bool
+    public var cloudNative: Bool
+
+    public init(
+        gameDir: String? = nil,
+        launchEntry: String? = nil,
+        arch: String? = nil,
+        wineDLLPath: String? = nil,
+        wineDLLOVerrides: String? = nil,
+        winePrefixBase: String? = nil,
+        wineArch: String? = nil,
+        sandboxfsManifest: String? = nil,
+        sandboxfsLib: String? = nil,
+        steamclient64Forwarder: String? = nil,
+        steamClientRoot: String? = nil,
+        log: String? = nil,
+        wineDebug: String? = nil,
+        winemsync: String? = nil,
+        cloudWineUser: String? = nil,
+        cloudSteam3AccountID: String? = nil,
+        cloudNativePlatform: String? = nil,
+        cloudNativeBase: String? = nil,
+        cloudNativeAddpathRoot: String? = nil,
+        cloudSteamAccountName: String? = nil,
+        legacySteam: Bool = false,
+        preserveSteamTransport: Bool = true,
+        cloudNative: Bool = true
+    ) {
+        self.gameDir = gameDir
+        self.launchEntry = launchEntry
+        self.arch = arch
+        self.wineDLLPath = wineDLLPath
+        self.wineDLLOVerrides = wineDLLOVerrides
+        self.winePrefixBase = winePrefixBase
+        self.wineArch = wineArch
+        self.sandboxfsManifest = sandboxfsManifest
+        self.sandboxfsLib = sandboxfsLib
+        self.steamclient64Forwarder = steamclient64Forwarder
+        self.steamClientRoot = steamClientRoot
+        self.log = log
+        self.wineDebug = wineDebug
+        self.winemsync = winemsync
+        self.cloudWineUser = cloudWineUser
+        self.cloudSteam3AccountID = cloudSteam3AccountID
+        self.cloudNativePlatform = cloudNativePlatform
+        self.cloudNativeBase = cloudNativeBase
+        self.cloudNativeAddpathRoot = cloudNativeAddpathRoot
+        self.cloudSteamAccountName = cloudSteamAccountName
+        self.legacySteam = legacySteam
+        self.preserveSteamTransport = preserveSteamTransport
+        self.cloudNative = cloudNative
+    }
+
+    public static let defaults = Self(
+        arch: "auto",
+        wineDLLOVerrides: "lsteamclient=b",
+        wineDebug: "-all",
+        winemsync: "1"
+    )
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            gameDir: try container.decodeIfPresent(String.self, forKey: .gameDir),
+            launchEntry: try container.decodeIfPresent(String.self, forKey: .launchEntry),
+            arch: try container.decodeIfPresent(String.self, forKey: .arch),
+            wineDLLPath: try container.decodeIfPresent(String.self, forKey: .wineDLLPath),
+            wineDLLOVerrides: try container.decodeIfPresent(String.self, forKey: .wineDLLOVerrides),
+            winePrefixBase: try container.decodeIfPresent(String.self, forKey: .winePrefixBase),
+            wineArch: try container.decodeIfPresent(String.self, forKey: .wineArch),
+            sandboxfsManifest: try container.decodeIfPresent(String.self, forKey: .sandboxfsManifest),
+            sandboxfsLib: try container.decodeIfPresent(String.self, forKey: .sandboxfsLib),
+            steamclient64Forwarder: try container.decodeIfPresent(String.self, forKey: .steamclient64Forwarder),
+            steamClientRoot: try container.decodeIfPresent(String.self, forKey: .steamClientRoot),
+            log: try container.decodeIfPresent(String.self, forKey: .log),
+            wineDebug: try container.decodeIfPresent(String.self, forKey: .wineDebug),
+            winemsync: try container.decodeIfPresent(String.self, forKey: .winemsync),
+            cloudWineUser: try container.decodeIfPresent(String.self, forKey: .cloudWineUser),
+            cloudSteam3AccountID: try container.decodeIfPresent(String.self, forKey: .cloudSteam3AccountID),
+            cloudNativePlatform: try container.decodeIfPresent(String.self, forKey: .cloudNativePlatform),
+            cloudNativeBase: try container.decodeIfPresent(String.self, forKey: .cloudNativeBase),
+            cloudNativeAddpathRoot: try container.decodeIfPresent(String.self, forKey: .cloudNativeAddpathRoot),
+            cloudSteamAccountName: try container.decodeIfPresent(String.self, forKey: .cloudSteamAccountName),
+            legacySteam: try container.decodeIfPresent(Bool.self, forKey: .legacySteam) ?? false,
+            preserveSteamTransport: try container.decodeIfPresent(Bool.self, forKey: .preserveSteamTransport) ?? true,
+            cloudNative: try container.decodeIfPresent(Bool.self, forKey: .cloudNative) ?? true
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case gameDir, launchEntry, arch
+        case wineDLLPath = "wineDllpath"
+        case wineDLLOVerrides = "wineDllOverrides"
+        case winePrefixBase, wineArch
+        case sandboxfsManifest, sandboxfsLib, steamclient64Forwarder, steamClientRoot, log
+        case wineDebug, winemsync, cloudWineUser
+        case cloudSteam3AccountID = "cloudSteam3AccountId"
+        case cloudNativePlatform
+        case cloudNativeBase, cloudNativeAddpathRoot, cloudSteamAccountName
+        case legacySteam, preserveSteamTransport, cloudNative
+    }
+}
+
 public struct UllageLaunchOption: Codable, Equatable, Sendable, Identifiable {
     public let entry: String
     public let title: String
@@ -359,6 +484,7 @@ public struct UllageGame: Codable, Equatable, Sendable, Identifiable {
     public let windowsDepot: Bool
     public let launchOptions: [UllageLaunchOption]
     public let runtime: UllageRuntimeSummary?
+    public let launchParameters: UllageLaunchParameters
     public let cloud: UllageCloudStatus?
     public let diagnostics: UllageDiagnostics?
 
@@ -366,7 +492,7 @@ public struct UllageGame: Codable, Equatable, Sendable, Identifiable {
         case name, installed, state, mapping, mappingStatus, mappingReason
         case installDirectory = "installDir"
         case appID = "appid"
-        case windowsDepotPresent, windowsDepot, launchOptions, runtime, cloud, diagnostics
+        case windowsDepotPresent, windowsDepot, launchOptions, runtime, launchParameters, cloud, diagnostics
     }
 
     public init(from decoder: Decoder) throws {
@@ -384,6 +510,7 @@ public struct UllageGame: Codable, Equatable, Sendable, Identifiable {
         self.windowsDepot = try container.decodeIfPresent(Bool.self, forKey: .windowsDepot) ?? self.windowsDepotPresent
         self.launchOptions = try container.decodeIfPresent([UllageLaunchOption].self, forKey: .launchOptions) ?? []
         self.runtime = try container.decodeIfPresent(UllageRuntimeSummary.self, forKey: .runtime)
+        self.launchParameters = try container.decodeIfPresent(UllageLaunchParameters.self, forKey: .launchParameters) ?? .defaults
         self.cloud = try container.decodeIfPresent(UllageCloudStatus.self, forKey: .cloud)
         self.diagnostics = try container.decodeIfPresent(UllageDiagnostics.self, forKey: .diagnostics)
     }
@@ -535,6 +662,39 @@ public struct UllagePlanResponse: Codable, Equatable, Sendable {
     }
 }
 
+public struct UllageSteamSessionStart: Codable, Equatable, Sendable {
+    public let ready: Bool
+    public let started: Bool
+    public let appinfoLoaded: Bool
+    public let steamHelper: Bool
+    public let pids: [Int]
+
+    enum CodingKeys: String, CodingKey {
+        case ready, started, appinfoLoaded, steamHelper, pids
+    }
+}
+
+public struct UllageSteamSessionStop: Codable, Equatable, Sendable {
+    public let wasRunning: Bool
+    public let stopped: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case wasRunning, stopped
+    }
+}
+
+public struct UllageSteamSession: Codable, Equatable, Sendable {
+    public let requested: Bool?
+    public let stopped: UllageSteamSessionStop?
+    public let started: UllageSteamSessionStart?
+
+    enum CodingKeys: String, CodingKey {
+        case requested, stopped, started
+    }
+
+    public var isReady: Bool { started?.ready == true }
+}
+
 public struct UllageMutationResponse: Codable, Equatable, Sendable {
     public let appID: Int?
     public let message: String?
@@ -545,9 +705,14 @@ public struct UllageMutationResponse: Codable, Equatable, Sendable {
     public let runtime: UllageRuntimeProfile?
     public let mapping: UllageMappingSummary?
     public let steam: UllageSteamStatus?
+    public let changed: Bool?
+    public let restartRequired: Bool?
+    public let requiresSteamStopped: Bool?
+    public let steamSession: UllageSteamSession?
 
     enum CodingKeys: String, CodingKey {
         case message, output, backup, stateRoot, game, runtime, mapping, steam
+        case changed, restartRequired, requiresSteamStopped, steamSession
         case appID = "appid"
     }
 }

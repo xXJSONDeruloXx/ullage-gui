@@ -27,10 +27,21 @@ swift run UllageGUI
 
 The default screen is a compact launcher-style list of installed and cached
 not-installed Windows-capable games. Select a game to choose its runner and
-prepare or repair its mapping. The Steam status pill exposes the global
-Windows-depot toggle; the gear popover shows runtime checks and resolved paths.
-If the CLI is not found or a prerequisite is incomplete, the UI shows the
-structured error instead of presenting a false ready state.
+prepare or repair its mapping. Prepare and repair use Ullage's managed Steam
+session by default: the app can safely quit and relaunch Steam around a real
+metadata change, then waits for Steam Helper and AppInfo readiness before
+reporting the title ready.
+
+The per-game Launch options sheet exposes the persisted compatibility profile
+used by Ullage, including `WINEDEBUG`, `WINEMSYNC`, `WINEDLLPATH`,
+`WINEDLLOVERRIDES`, Wine architecture and prefix settings, launch entry and
+working directory, Steam transport/legacy DLL behavior, forwarder and
+client-root paths, SandboxFS paths, logging, and native Cloud overrides. The
+advanced sheet is opt-in; the normal path remains runner selection plus
+Prepare/Repair. The Steam status pill exposes the global Windows-depot toggle;
+the gear popover shows runtime checks and resolved paths. If the CLI is not
+found or a prerequisite is incomplete, the UI shows the structured error
+instead of presenting a false ready state.
 
 ## Design boundary
 
@@ -50,4 +61,6 @@ Ullage core
 The GUI displays Steam's configured depot mode separately from the active
 session verification returned by the core. Mutating actions, including the
 depot toggle, remain guarded by the core and surface stable error codes such as
-`steam_running`, `runtime_incomplete`, and `no_usable_launch`.
+`steam_running`, `steam_session`, `runtime_incomplete`, and
+`no_usable_launch`. The GUI never edits AppInfo or recreates the lifecycle
+logic itself; it passes structured options to `ullagectl --json`.

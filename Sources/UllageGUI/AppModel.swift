@@ -142,11 +142,19 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func install(appID: Int, runtimeID: String?) {
-        install(appIDs: [appID], runtimeID: runtimeID)
+    func install(
+        appID: Int,
+        runtimeID: String?,
+        launchParameters: UllageLaunchParameters = .defaults
+    ) {
+        install(appIDs: [appID], runtimeID: runtimeID, launchParameters: launchParameters)
     }
 
-    func install(appIDs: [Int], runtimeID: String?) {
+    func install(
+        appIDs: [Int],
+        runtimeID: String?,
+        launchParameters: UllageLaunchParameters = .defaults
+    ) {
         guard !appIDs.isEmpty, !isPerformingAction else { return }
         isPerformingAction = true
         lastError = nil
@@ -155,19 +163,25 @@ final class AppModel: ObservableObject {
 
         Task { [weak self, commandClient] in
             do {
+                var steamReady = false
                 for appID in appIDs {
-                    _ = try await commandClient.install(
+                    let response = try await commandClient.install(
                         UllageInstallRequest(
                             appID: appID,
                             runtimeID: runtimeID,
                             cloudNative: true,
-                            preserveSteamTransport: true
+                            preserveSteamTransport: launchParameters.preserveSteamTransport,
+                            launchParameters: launchParameters,
+                            restartSteam: true
                         )
                     )
+                    steamReady = steamReady || response.steamSession?.isReady == true
                 }
                 guard let self else { return }
                 self.isPerformingAction = false
-                self.lastAction = "Prepared \(appIDs.count) game\(appIDs.count == 1 ? "" : "s")."
+                self.lastAction = steamReady
+                    ? "Prepared \(appIDs.count) game\(appIDs.count == 1 ? "" : "s"); Steam is ready."
+                    : "Prepared \(appIDs.count) game\(appIDs.count == 1 ? "" : "s")."
                 self.refresh()
             } catch {
                 guard let self else { return }
@@ -187,10 +201,12 @@ final class AppModel: ObservableObject {
 
         Task { [weak self, commandClient] in
             do {
-                _ = try await commandClient.repair(appID: appID)
+                let response = try await commandClient.repair(appID: appID, restartSteam: true)
                 guard let self else { return }
                 self.isPerformingAction = false
-                self.lastAction = "Mapping repaired."
+                self.lastAction = response.steamSession?.isReady == true
+                    ? "Mapping repaired; Steam is ready."
+                    : "Mapping repaired."
                 self.refresh()
             } catch {
                 guard let self else { return }

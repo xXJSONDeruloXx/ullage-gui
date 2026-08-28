@@ -22,8 +22,8 @@ struct SettingsView: View {
                     Text("Mutations")
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(status.canMutate ? "Safe while Steam is stopped" : "Blocked until prerequisites are ready")
-                        .foregroundStyle(status.canMutate ? .green : .orange)
+                    Text(status.runtime.ready ? "Ullage can manage Steam safely" : "Blocked until prerequisites are ready")
+                        .foregroundStyle(status.runtime.ready ? .green : .orange)
                         .multilineTextAlignment(.trailing)
                 }
                 .font(.caption)
