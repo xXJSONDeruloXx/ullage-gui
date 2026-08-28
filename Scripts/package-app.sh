@@ -2,9 +2,15 @@
 set -eu
 
 ROOT=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+ULLAGE_ROOT=${ULLAGE_ROOT:-"$ROOT/../ullage"}
 BUILD_DIR="$ROOT/.build/release"
 APP_DIR="$ROOT/dist/Ullage GUI.app"
 CONTENTS="$APP_DIR/Contents"
+
+[ -x "$ULLAGE_ROOT/bin/ullagectl" ] || {
+	printf 'Ullage CLI not found or not executable: %s/bin/ullagectl\n' "$ULLAGE_ROOT" >&2
+	exit 2
+}
 
 mkdir -p "$ROOT/dist"
 swift build -c release --package-path "$ROOT"
@@ -12,6 +18,8 @@ rm -rf "$APP_DIR"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp "$BUILD_DIR/UllageGUI" "$CONTENTS/MacOS/UllageGUI"
 chmod +x "$CONTENTS/MacOS/UllageGUI"
+mkdir -p "$CONTENTS/Resources/ullage"
+cp -R "$ULLAGE_ROOT/bin" "$CONTENTS/Resources/ullage/"
 
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

@@ -13,10 +13,12 @@ The app is intentionally a companion, not a replacement Steam client:
 * This app requests Steam state, installed games, setup plans, and diagnostics
   from the core command interface.
 
-The app uses the versioned `ullagectl --json` interface in the sibling
-`ullage` checkout. It does not scan Steam manifests, edit `appinfo.vdf`, or
-invoke Ullage's implementation scripts itself. The command path can be
-overridden with `ULLAGE_CLI` when launching the app.
+The app uses the versioned `ullagectl --json` interface. Packaged builds carry
+the matching Ullage `bin` directory under app resources, so a fresh GUI
+install does not depend on a developer checkout; `ULLAGE_CLI` can still
+override the command path for development or testing. The GUI does not scan
+Steam manifests, edit `appinfo.vdf`, or invoke Ullage's implementation scripts
+itself.
 
 ## Run
 
